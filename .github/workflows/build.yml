@@ -63,10 +63,20 @@ jobs:
         run: |
           image="${REGISTRY}/${IMAGE_NAME}@${IMAGE_DIGEST}"
           docker pull "${image}"
-          docker run --rm "${image}" bash -euc '
+          docker run --rm --network none --tmpfs /home/runner/_work "${image}" bash -euc '
             test "$(id -u)" = "1001"
             test "$(id -g)" = "1001"
             test -x /home/runner/run.sh
+            test -w "$RUNNER_TOOL_CACHE"
+            shopt -s nullglob
+            markers=("$RUNNER_TOOL_CACHE"/node/*/x64.complete)
+            test "${#markers[@]}" -gt 0
+            for marker in "${markers[@]}"; do
+              prefix=${marker%.complete}
+              version=$(basename "$(dirname "$prefix")")
+              test "$("$prefix/bin/node" --version)" = "v$version"
+              PATH="$prefix/bin:$PATH" "$prefix/bin/npm" --version
+            done
             dpkg-query -W -f="\${Status}\n" libatomic1 | grep -F "install ok installed"
             /sbin/ldconfig -p | grep -F "libatomic.so.1"
             grep -R -F "https://ftp.udx.icscoe.jp/Linux/ubuntu" /etc/apt
