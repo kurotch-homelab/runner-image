@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: runner-image-publish
+  queue: max
+
 permissions:
   contents: read
   packages: write
@@ -36,8 +40,9 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
-            type=match,pattern=v(.*),group=1
+            type=match,pattern=v(.*),group=1,enable=${{ github.event_name == 'push' && github.ref_type == 'tag' }}
             type=sha
           labels: |
             org.opencontainers.image.title=GitHub Actions ARC runner
@@ -81,3 +86,21 @@ jobs:
             /sbin/ldconfig -p | grep -F "libatomic.so.1"
             grep -R -F "https://ftp.udx.icscoe.jp/Linux/ubuntu" /etc/apt
           '
+
+      - name: Promote verified release to latest
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # A retry of an older release must not roll the runners back.
+          newest_tag=$(git ls-remote --refs --tags --sort=-v:refname origin 'v*' |
+            awk 'NR == 1 { sub("^refs/tags/", "", $2); print $2 }')
+          test -n "$newest_tag"
+          if [[ "$GITHUB_REF_NAME" != "$newest_tag" ]]; then
+            echo "Keeping latest unchanged: $newest_tag supersedes $GITHUB_REF_NAME"
+            exit 0
+          fi
+          image="${REGISTRY}/${IMAGE_NAME}"
+          docker buildx imagetools create --tag "$image:latest" "$image@$IMAGE_DIGEST"
+          test "$(docker buildx imagetools inspect "$image:latest" --format '{{.Manifest.Digest}}')" = "$IMAGE_DIGEST"

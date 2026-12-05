@@ -14,12 +14,13 @@ and security packages.
 ghcr.io/kurotch-homelab/runner-image:<release-version>
 ```
 
-Production deployments should pin the digest printed by the build workflow.
+ARC pulls the verified release when each new runner starts.
 
 ```yaml
 containers:
   - name: runner
-    image: ghcr.io/kurotch-homelab/runner-image@sha256:...
+    image: ghcr.io/kurotch-homelab/runner-image:latest
+    imagePullPolicy: Always
 ```
 
 ## Contents
@@ -41,12 +42,15 @@ archive SHA-256 in the Dockerfile together.
 Create and push a release tag to build the image and publish it to GHCR:
 
 ```bash
-git tag v2.338.2-2
-git push origin v2.338.2-2
+git tag v2.338.2-3
+git push origin v2.338.2-3
 ```
 
-The workflow publishes both the version tag and a commit-derived tag, then
-checks the runner user, entrypoint, APT mirror, `libatomic.so.1`, and cached Node.js and npm executables.
+The release workflow publishes the version and commit tags, then tests that exact
+image digest. After the checks pass, the newest release tag (in version order)
+promotes the tested OCI index to `latest`. Branch dispatches publish a commit tag.
+Each new runner picks up the promoted image automatically. Existing jobs finish
+on the image they started with.
 
 ## Security
 
