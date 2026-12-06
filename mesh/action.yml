@@ -1,0 +1,12 @@
+name: Connect an ephemeral macOS runner to Cloudflare Mesh
+description: Enroll with credentials from a protected release environment and remove the registration after the job.
+inputs:
+  organization: {description: Cloudflare Zero Trust team name, required: true}
+  vnet: {description: Expected Virtual Network UUID, required: true}
+  client-id: {description: Enrollment client ID, required: true}
+  client-secret: {description: Enrollment client secret, required: true}
+runs:
+  using: node24
+  main: connect.js
+  post: disconnect.js
+  post-if: always()
