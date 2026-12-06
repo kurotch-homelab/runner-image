@@ -59,3 +59,15 @@ configuration are included. The image is public and should be treated as fully
 inspectable. Runtime credentials must be injected by the deployment platform.
 
 [icscoe-mirror]: https://launchpad.net/ubuntu/+mirror/ftp.udx.icscoe.jp-archive
+
+## Cloudflare Mesh
+
+ARC jobs use the Mesh scale set configured by the cluster operator. The runner
+container receives neither enrollment credentials nor access to the WARP daemon.
+
+For a GitHub-hosted macOS release job, use the `mesh` action from this repository
+at a full commit SHA. Supply `organization`, `vnet`, `client-id`, and
+`client-secret` from a release environment restricted to trusted refs. The
+action verifies the selected Virtual Network and removes the managed registration
+when the job ends. It relies on the caller's environment and repository access
+policy for authorization.
