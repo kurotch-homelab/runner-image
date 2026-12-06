@@ -3,18 +3,10 @@
 A small, public container image for ephemeral GitHub Actions runners managed by
 Actions Runner Controller (ARC).
 
-The image intentionally stays close to GitHub's official ARC runner image. It
-includes a Node.js tool cache and `libatomic1` for the standalone pnpm executable,
-and uses the official [ICSCoE Ubuntu mirror][icscoe-mirror] for Ubuntu archive
-and security packages.
+The Linux amd64 image extends GitHub's ARC runner with CLI tools installed by
+mise. Ubuntu packages use the official [ICSCoE mirror][icscoe-mirror].
 
 ## Image
-
-```text
-ghcr.io/kurotch-homelab/runner-image:<release-version>
-```
-
-ARC pulls the verified release when each new runner starts.
 
 ```yaml
 containers:
@@ -23,34 +15,36 @@ containers:
     imagePullPolicy: Always
 ```
 
-## Contents
+## Tools
 
-- Base: `ghcr.io/actions/actions-runner:2.338.2`
-- Architecture: `linux/amd64`
-- Added package: `libatomic1`
-- APT mirror: `https://ftp.udx.icscoe.jp/Linux/ubuntu`
-- Default user: upstream `runner` user (`1001:1001`)
+`mise.toml` lists the supported versions of Node.js, pnpm, Terraform, Helm,
+kubectl, GitHub CLI, CPython and the Temurin JDK. The build installs their
+Linux x64 artifacts from `mise.lock`. Node, npm, pnpm, Terraform, Helm, kubectl,
+gh and the JDK are available on PATH in non-interactive jobs. Use
+`mise exec -- python --version` for the configured Python. The default
+`python3` remains Ubuntu's interpreter for scripts that use apt-installed
+modules.
 
-The image seeds Node.js 24.15.0 in `/opt/hostedtoolcache`, outside the ephemeral
-ARC work volume. Workflows use `actions/setup-node` as usual. A matching version
-is available locally, and other versions use the normal setup action download.
-When updating the cached release, update `NODE_VERSION` and its Linux x64
-archive SHA-256 in the Dockerfile together.
+The image registers its exact Node and Python versions in
+`/opt/hostedtoolcache`, outside the ephemeral ARC work volume. Jobs can keep
+using `actions/setup-node` and `actions/setup-python`. Jobs that need Java
+distribution selection, Maven settings, pnpm's project version selection,
+Terraform output wrappers, cloud authentication or Buildx builders can keep
+their respective setup actions.
 
-## Publishing
+## Updates and publishing
 
-Create and push a release tag to build the image and publish it to GHCR:
+Renovate groups compatible CLI patch updates weekly, on Mondays (Japan time).
+The Node entries are exact pins for existing workflows. Update these alongside
+consumer requirements. To update the tool list manually, edit `mise.toml` and
+run `mise lock --platform linux-x64` with the mise version in the Dockerfile.
+Commit the lockfile with the manifest.
 
-```bash
-git tag v2.338.2-3
-git push origin v2.338.2-3
-```
-
-The release workflow publishes the version and commit tags, then tests that exact
-image digest. After the checks pass, the newest release tag (in version order)
-promotes the tested OCI index to `latest`. Branch dispatches publish a commit tag.
-Each new runner picks up the promoted image automatically. Existing jobs finish
-on the image they started with.
+Pull requests build the runner and run its offline smoke tests as the runner
+user. Image-input changes merged to `main` publish a commit tag. Release tags
+such as `v2.338.2-4` also publish a version tag. After testing the published
+digest, the workflow promotes it to `latest` for new runner Pods. A manual
+branch dispatch publishes a commit tag for testing.
 
 ## Security
 

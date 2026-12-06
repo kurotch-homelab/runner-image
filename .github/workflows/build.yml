@@ -1,30 +1,65 @@
 name: Build runner image
 
 on:
+  pull_request:
+    branches: [main]
   push:
+    branches: [main]
+    paths:
+      - ".dockerignore"
+      - ".github/workflows/build.yml"
+      - "Dockerfile"
+      - "mise*.toml"
+      - "mise*.lock"
+      - "scripts/**"
     tags:
       - "v*"
   workflow_dispatch:
 
 concurrency:
-  group: runner-image-publish
+  group: runner-image-${{ github.event.pull_request.number || 'publish' }}
   queue: max
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  smoke-pr:
+    name: Build and smoke-test PR image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: runner-image:pr
+          cache-from: type=gha
+      - run: docker run --rm --network none --tmpfs /home/runner/_work runner-image:pr bash /usr/local/bin/verify-runner-tools
+
   build:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: docker/setup-buildx-action@v3
 
@@ -68,39 +103,31 @@ jobs:
         run: |
           image="${REGISTRY}/${IMAGE_NAME}@${IMAGE_DIGEST}"
           docker pull "${image}"
-          docker run --rm --network none --tmpfs /home/runner/_work "${image}" bash -euc '
-            test "$(id -u)" = "1001"
-            test "$(id -g)" = "1001"
-            test -x /home/runner/run.sh
-            test -w "$RUNNER_TOOL_CACHE"
-            shopt -s nullglob
-            markers=("$RUNNER_TOOL_CACHE"/node/*/x64.complete)
-            test "${#markers[@]}" -gt 0
-            for marker in "${markers[@]}"; do
-              prefix=${marker%.complete}
-              version=$(basename "$(dirname "$prefix")")
-              test "$("$prefix/bin/node" --version)" = "v$version"
-              PATH="$prefix/bin:$PATH" "$prefix/bin/npm" --version
-            done
-            dpkg-query -W -f="\${Status}\n" libatomic1 | grep -F "install ok installed"
-            /sbin/ldconfig -p | grep -F "libatomic.so.1"
-            grep -R -F "https://ftp.udx.icscoe.jp/Linux/ubuntu" /etc/apt
-          '
+          docker run --rm --network none --tmpfs /home/runner/_work "${image}" bash /usr/local/bin/verify-runner-tools
 
-      - name: Promote verified release to latest
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+      - name: Promote verified image to latest
+        if: github.event_name == 'push'
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          # A retry of an older release must not roll the runners back.
-          newest_tag=$(git ls-remote --refs --tags --sort=-v:refname origin 'v*' |
-            awk 'NR == 1 { sub("^refs/tags/", "", $2); print $2 }')
-          test -n "$newest_tag"
-          if [[ "$GITHUB_REF_NAME" != "$newest_tag" ]]; then
-            echo "Keeping latest unchanged: $newest_tag supersedes $GITHUB_REF_NAME"
-            exit 0
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            newest_tag=$(git ls-remote --refs --tags --sort=-v:refname origin 'v*' |
+              awk 'NR == 1 { sub("^refs/tags/", "", $2); print $2 }')
+            test -n "$newest_tag"
+            if [[ "$GITHUB_REF_NAME" != "$newest_tag" ]]; then
+              echo "Keeping latest unchanged: $newest_tag supersedes $GITHUB_REF_NAME"
+              exit 0
+            fi
           fi
           image="${REGISTRY}/${IMAGE_NAME}"
+          # A delayed main build or release retry cannot replace its verified descendant.
+          published_sha=$(docker buildx imagetools inspect "$image:latest" --format '{{json .Image}}' |
+            jq -er '.config.Labels["org.opencontainers.image.revision"]')
+          git cat-file -e "$published_sha^{commit}" || git fetch --no-tags origin "$published_sha"
+          if [[ "$GITHUB_SHA" != "$published_sha" ]] && git merge-base --is-ancestor "$GITHUB_SHA" "$published_sha"; then
+            echo "Keeping latest unchanged: it already contains $GITHUB_SHA"
+            exit 0
+          fi
           docker buildx imagetools create --tag "$image:latest" "$image@$IMAGE_DIGEST"
           test "$(docker buildx imagetools inspect "$image:latest" --format '{{.Manifest.Digest}}')" = "$IMAGE_DIGEST"
