@@ -38,7 +38,9 @@ Renovate groups compatible CLI patch updates weekly, on Mondays (Japan time).
 The Node entries are exact pins for existing workflows. Update these alongside
 consumer requirements. To update the tool list manually, edit `mise.toml` and
 run `mise lock --platform linux-x64` with the mise version in the Dockerfile.
-Commit the lockfile with the manifest.
+Keep the existing v4 lockfile when updating tools. The Renovate worker runs mise
+2026.11.9 and can update this format. Normal updates with the image's newer mise
+preserve it. Commit the lockfile with the manifest.
 
 Pull requests build the runner and run its offline smoke tests as the runner
 user. Image-input changes merged to `main` publish a commit tag. Release tags

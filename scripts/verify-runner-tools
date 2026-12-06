@@ -13,6 +13,8 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mise --version
+# The deployed Renovate worker can update lockfiles through v4.
+grep -Fx 'lockfile_version = 4' /opt/runner-tools/mise.lock
 for cli in node npm pnpm terraform helm kubectl gh; do
   test "$(readlink -f "$(command -v "$cli")")" = "$(readlink -f "$(mise which "$cli")")"
 done
