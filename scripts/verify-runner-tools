@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+test "$(id -u):$(id -g)" = 1001:1001
+test -x /home/runner/run.sh
+test -w "$RUNNER_TOOL_CACHE"
+dpkg-query -W -f='${Status}\n' libatomic1 | grep -Fx 'install ok installed'
+test -e /usr/lib/x86_64-linux-gnu/libatomic.so.1
+grep -RqF 'https://ftp.udx.icscoe.jp/Linux/ubuntu' /etc/apt
+
+# Match an Actions job: run as the unprivileged runner, outside the image config.
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mise --version
+for cli in node npm pnpm terraform helm kubectl gh; do
+  test "$(readlink -f "$(command -v "$cli")")" = "$(readlink -f "$(mise which "$cli")")"
+done
+node --version
+npm --version
+pnpm --version
+terraform version -json | jq -er '.terraform_version'
+helm version --short
+kubectl version --client -o json | jq -er '.clientVersion.gitVersion'
+gh --version
+java -version
+test -x "$JAVA_HOME/bin/javac"
+test "$(command -v python3)" = /usr/bin/python3
+for marker in "$RUNNER_TOOL_CACHE"/node/*/x64.complete; do
+  prefix=${marker%.complete}
+  test "$("$prefix/bin/node" --version)" = "v$(basename "$(dirname "$prefix")")"
+done
+for marker in "$RUNNER_TOOL_CACHE"/Python/*/x64.complete; do
+  prefix=${marker%.complete}
+  "$prefix/bin/python" -I -c 'import ensurepip, ssl, venv; print(ssl.OPENSSL_VERSION)'
+done
+
+helm create smoke >/dev/null
+helm template smoke ./smoke >/dev/null

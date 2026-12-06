@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd /opt/runner-tools
+
+# Use fixed paths in unattended jobs, including checkouts with their own mise.toml.
+# Leave /usr/bin/python3 on PATH for Ubuntu's python3-yaml and python3-jsonschema.
+for cli in node npm npx pnpm terraform helm kubectl gh; do
+  ln -s "$(mise which "$cli")" "bin/$cli"
+done
+ln -s "$(mise where java)" bin/jdk
+
+# Let setup-node and setup-python select cached versions and export their usual environment.
+register_tool() {
+  local name=$1 version=$2 prefix=$3
+  local cache="$RUNNER_TOOL_CACHE/$name/$version"
+  mkdir -p "$cache"
+  ln -s "$prefix" "$cache/x64"
+  touch "$cache/x64.complete"
+}
+for prefix in "$MISE_DATA_DIR"/installs/node/*; do
+  [[ -d "$prefix" && ! -L "$prefix" ]] || continue
+  register_tool node "$("$prefix/bin/node" -p process.versions.node)" "$prefix"
+done
+python_home=$(mise where python)
+register_tool Python "$("$python_home/bin/python" -I -c 'import platform; print(platform.python_version())')" "$python_home"

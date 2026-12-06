@@ -1,0 +1,85 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": [
+    "mise"
+  ],
+  "timezone": "Asia/Tokyo",
+  "schedule": [
+    "* 0-8 * * 1"
+  ],
+  "separateMinorPatch": true,
+  "platformAutomerge": false,
+  "customDatasources": {
+    "mise-temurin": {
+      "defaultRegistryUrlTemplate": "https://mise-versions.jdx.dev/java",
+      "format": "plain"
+    }
+  },
+  "packageRules": [
+    {
+      "description": "Preserve the exact Node versions requested by existing setup-node workflows.",
+      "matchDepNames": [
+        "node"
+      ],
+      "enabled": false
+    },
+    {
+      "matchDepNames": [
+        "pnpm"
+      ],
+      "allowedVersions": "/^12\\.18\\./"
+    },
+    {
+      "matchDepNames": [
+        "terraform"
+      ],
+      "allowedVersions": "/^1\\.15\\./"
+    },
+    {
+      "description": "Keep kubectl aligned with the Kubernetes cluster minor version.",
+      "matchDepNames": [
+        "kubectl"
+      ],
+      "allowedVersions": "/^1\\.34\\./"
+    },
+    {
+      "description": "Keep the installed Python minor version.",
+      "matchDepNames": [
+        "python"
+      ],
+      "allowedVersions": "/^3\\.13\\./"
+    },
+    {
+      "matchDepNames": [
+        "java"
+      ],
+      "allowedVersions": "/^21\\./",
+      "description": "Use the Temurin build numbers as published by mise for Java 21.",
+      "overrideDatasource": "custom.mise-temurin",
+      "extractVersion": "^temurin-(?<version>\\d.+)$",
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?\\+(?<revision>\\d+)\\.0\\.LTS$"
+    },
+    {
+      "description": "Merge weekly CLI patch updates together after the PR image smoke check passes.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "pnpm",
+        "terraform",
+        "helm",
+        "kubectl",
+        "github-cli",
+        "python",
+        "java"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "runner CLI patches",
+      "automerge": true,
+      "automergeType": "pr",
+      "ignoreTests": false
+    }
+  ]
+}

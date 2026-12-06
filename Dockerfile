@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM ghcr.io/actions/actions-runner:2.338.2
+FROM ghcr.io/jdx/mise:2026.12.4@sha256:4a17663483f4ca51d52fb5cee31ad9bff217ea484f4f20739aea8e08b51c29cd AS mise
+
+FROM ghcr.io/actions/actions-runner:2.338.2 AS toolchain
 
 ARG APT_MIRROR="https://ftp.udx.icscoe.jp/Linux/ubuntu"
 
@@ -29,26 +31,26 @@ RUN set -eux; \
     done; \
     grep -R -F "${APT_MIRROR}" /etc/apt; \
     apt-get update; \
-    apt-get install -y --no-install-recommends libatomic1; \
+    apt-get install -y --no-install-recommends libatomic1 unzip xz-utils; \
     test -e /usr/lib/x86_64-linux-gnu/libatomic.so.1; \
     rm -rf /var/lib/apt/lists/*
 
-# ARC mounts an emptyDir on _work. Keep preinstalled tools in the image layer.
-ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache
-RUN install -d -o runner -g runner "$RUNNER_TOOL_CACHE"
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 
+# ARC overlays _work with an empty volume on every job.
+ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
+    MISE_DATA_DIR=/opt/mise \
+    MISE_GLOBAL_CONFIG_FILE=/opt/runner-tools/mise.toml
+RUN install -d -o runner -g runner "$RUNNER_TOOL_CACHE" "$MISE_DATA_DIR" /opt/runner-tools/bin
 USER runner
 
-ARG NODE_VERSION=24.15.0
-ARG NODE_LINUX_X64_SHA256=44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89
-RUN set -eux; \
-    archive="$(mktemp)"; \
-    dest="$RUNNER_TOOL_CACHE/node/$NODE_VERSION/x64"; \
-    curl --fail --location --retry 3 --output "$archive" \
-      "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.gz"; \
-    echo "$NODE_LINUX_X64_SHA256  $archive" | sha256sum --check --strict; \
-    mkdir -p "$dest"; \
-    tar -xzf "$archive" --strip-components=1 -C "$dest"; \
-    rm "$archive"; \
-    test "$("$dest/bin/node" --version)" = "v$NODE_VERSION"; \
-    touch "$dest.complete"
+FROM toolchain AS runner
+COPY mise.toml mise.lock /opt/runner-tools/
+RUN --mount=type=cache,target=/home/runner/.cache/mise,uid=1001,gid=1001 \
+    cd /opt/runner-tools && mise install --locked
+RUN --mount=type=bind,source=scripts/install-runner-tools,target=/tmp/install-runner-tools \
+    bash /tmp/install-runner-tools
+COPY --chmod=0755 scripts/verify-runner-tools /usr/local/bin/verify-runner-tools
+
+ENV JAVA_HOME=/opt/runner-tools/bin/jdk
+ENV PATH="/opt/runner-tools/bin:/opt/runner-tools/bin/jdk/bin:${PATH}"
